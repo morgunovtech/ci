@@ -17,16 +17,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./secrets
 
-  # Every `uses:` is pinned to a full commit SHA (a local `./` action aside), and
-  # every workflow and action file parses as YAML.
+  # Every workflow and action file parses as YAML and every `uses:` is pinned to a
+  # full commit SHA (a local `./` action aside): scripts/check.sh.
   lint:
     name: lint
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: every action is pinned to a commit
-        run: |
-          bad=$(grep -rnE '^\s*-?\s*uses:\s' .github secrets | grep -vE 'uses:\s+\./' | grep -vE '@[0-9a-f]{40}( |$)' || true)
-          if [ -n "$bad" ]; then echo "$bad"; echo "pin every action to a full commit SHA"; exit 1; fi
-      - name: the YAML parses
-        run: ruby -ryaml -e 'ARGV.each { |f| YAML.load_file(f); puts "ok #{f}" }' .github/workflows/*.yml .github/dependabot.yml secrets/action.yml
+      - run: scripts/check.sh

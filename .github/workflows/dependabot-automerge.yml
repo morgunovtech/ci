@@ -3,7 +3,7 @@
 # pass; a major stays for a human. Safe only where main is protected with the
 # CI checks required — without that rule `--auto` merges at once, before CI
 # runs — and where CI covers what a bump can break. The repository needs
-# Settings → General → «Allow auto-merge».
+# «Allow auto-merge» and «Allow squash merging» (Settings → General).
 #
 # The caller, .github/workflows/dependabot-automerge.yml of a repository:
 #

@@ -4,7 +4,7 @@ The CI pieces every morgunovtech repository runs the same way, written once. A r
 
 | Piece | What it does | How it is called |
 |---|---|---|
-| [`secrets/`](secrets/action.yml) | Checks out the whole history and scans it with [gitleaks](https://github.com/gitleaks/gitleaks-action): a token that reached a commit fails the PR | a step of the repository's own `secrets` job |
+| [`secrets/`](secrets/action.yml) | Checks out the repository with its history and runs [gitleaks](https://github.com/gitleaks/gitleaks-action) over the commits of the push or the pull request (the action's own range: first-parent, merges skipped); a token in one of them fails the check | a step of the repository's own `secrets` job |
 | [`dependabot-automerge.yml`](.github/workflows/dependabot-automerge.yml) | Sets a minor or patch Dependabot PR to squash-merge once the required checks pass; a major stays for a human | a reusable workflow |
 
 ## Use
@@ -38,7 +38,7 @@ jobs:
     uses: morgunovtech/ci/.github/workflows/dependabot-automerge.yml@<commit> # vX.Y.Z
 ```
 
-It is safe only where `main` is protected with the CI checks required (without that rule `--auto` merges at once, before CI runs), where CI covers what a bump can break, and with Settings → General → «Allow auto-merge» on.
+It is safe only where `main` is protected with the CI checks required (without that rule `--auto` merges at once, before CI runs), where CI covers what a bump can break, and with «Allow auto-merge» and «Allow squash merging» on in Settings → General.
 
 ## Rules
 
@@ -50,10 +50,10 @@ It is safe only where `main` is protected with the CI checks required (without t
 ## Check
 
 ```bash
-# what CI runs besides gitleaks over the history: the YAML parses, every action is pinned to a commit
-ruby -ryaml -e 'ARGV.each { |f| YAML.load_file(f); puts "ok #{f}" }' .github/workflows/*.yml .github/dependabot.yml secrets/action.yml
-grep -rnE 'uses:' .github secrets
+scripts/check.sh
 ```
+
+What CI's `lint` job runs: the YAML parses and every action is pinned to a commit. The `secrets` job is the action itself, run on this repository.
 
 ## What it creates outside the repo
 
