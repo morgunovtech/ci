@@ -17,10 +17,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./secrets
 
-  # Every workflow and action file parses as YAML and every `uses:` is pinned to a
-  # full commit SHA (a local `./` action aside): scripts/check.sh.
+  # Every workflow and action file parses as YAML, every `uses:` is pinned to a
+  # full commit SHA (a local `./` action aside) and Dependabot watches every
+  # action directory: scripts/check.sh.
   lint:
     name: lint
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

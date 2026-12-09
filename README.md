@@ -5,7 +5,7 @@ The CI pieces every morgunovtech repository runs the same way, written once. A r
 | Piece | What it does | How it is called |
 |---|---|---|
 | [`secrets/`](secrets/action.yml) | Checks out the repository with its history and runs [gitleaks](https://github.com/gitleaks/gitleaks-action) over the commits of the push or the pull request (the action's own range: first-parent, merges skipped); a token in one of them fails the check | a step of the repository's own `secrets` job |
-| [`dependabot-automerge.yml`](.github/workflows/dependabot-automerge.yml) | Sets a minor or patch Dependabot PR to squash-merge once the required checks pass; a major stays for a human | a reusable workflow |
+| [`dependabot-automerge.yml`](.github/workflows/dependabot-automerge.yml) | Sets a Dependabot PR that Dependabot itself marks minor or patch to squash-merge once the required checks pass; a major, and an update with no type, stays for a human | a reusable workflow |
 
 ## Use
 
@@ -40,6 +40,8 @@ jobs:
 
 It is safe only where `main` is protected with the CI checks required (without that rule `--auto` merges at once, before CI runs), where CI covers what a bump can break, and with «Allow auto-merge» and «Allow squash merging» on in Settings → General.
 
+The merge is made with the workflow's own token, and GitHub starts no workflow for what that token does: the squash commit on `main` gets no `push` run. What a repository does on a push to `main` — CI on `main`, an image build, a deploy from Actions — does not happen after an auto-merge; a deploy that watches the branch itself (Cloudflare Pages, Railway) still does.
+
 ## Rules
 
 - **Pinned by commit.** A consumer names a full commit SHA with the version in a comment, as it does for every other action; Dependabot's `github-actions` ecosystem moves the pin. Every `uses:` in this repository is pinned the same way (CI checks it).
@@ -53,7 +55,7 @@ It is safe only where `main` is protected with the CI checks required (without t
 scripts/check.sh
 ```
 
-What CI's `lint` job runs: the YAML parses and every action is pinned to a commit. The `secrets` job is the action itself, run on this repository.
+What CI's `lint` job runs: the YAML parses, every action is pinned to a commit, and every directory with an `action.yml` is in `.github/dependabot.yml`. The `secrets` job is the action itself, run on this repository.
 
 ## What it creates outside the repo
 
