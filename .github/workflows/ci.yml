@@ -6,26 +6,22 @@ on:
   pull_request:
 
 jobs:
-  # Private repos on the free plan get no GitHub secret scanning; this job
-  # fills the gap for every project made from the template.
+  # The repository scans itself with its own action, as it is on this commit.
   secrets:
     name: secrets
-    # The action lists the PR's commits through the API; the default token
-    # cannot read pull requests.
     permissions:
       contents: read
       pull-requests: read
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-      - uses: gitleaks/gitleaks-action@v3
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./secrets
 
-  # Add the project's own checks here. Ready-made layouts to copy from:
-  #   Python bot (ruff, pytest, pip-audit, docker build) — Tofs_DevOps_bot/.github/workflows/ci.yml
-  #   Static site / Pages Functions — about-me-page/.github/workflows/ci.yml
-  #   Vite + TS app with browser smoke — FoundYou/.github/workflows/ci.yml
-  #   Node + node:test + npm audit — good-pass/.github/workflows/ci.yml
+  # Every workflow and action file parses as YAML and every `uses:` is pinned to a
+  # full commit SHA (a local `./` action aside): scripts/check.sh.
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: scripts/check.sh
