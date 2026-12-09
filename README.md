@@ -6,6 +6,7 @@ The CI pieces every morgunovtech repository runs the same way, written once. A r
 |---|---|---|
 | [`secrets/`](secrets/action.yml) | Checks out the repository with its history and runs [gitleaks](https://github.com/gitleaks/gitleaks-action) over the commits of the push or the pull request (the action's own range: first-parent, merges skipped); a token in one of them fails the check | a step of the repository's own `secrets` job |
 | [`dependabot-automerge.yml`](.github/workflows/dependabot-automerge.yml) | Sets a Dependabot PR that Dependabot itself marks minor or patch to squash-merge once the required checks pass; a major, and an update with no type, stays for a human | a reusable workflow |
+| [`ds-sync.yml`](.github/workflows/ds-sync.yml) | For a service that keeps copies of the [morgunov.tech family layer](https://s.morgunov.tech/ds/v1/USAGE.md): runs the repository's `node scripts/ds-sync.mjs --write`, and when a copy or a `?v=` pin moved, pushes the branch `ds-sync`, opens one PR (the title cut to 200 characters) and starts the repository's CI on it | a reusable workflow |
 
 ## Use
 
@@ -41,6 +42,27 @@ jobs:
 It is safe only where `main` is protected with the CI checks required (without that rule `--auto` merges at once, before CI runs), where CI covers what a bump can break, and with «Allow auto-merge» and «Allow squash merging» on in Settings → General.
 
 The merge is made with the workflow's own token, and GitHub starts no workflow for what that token does: the squash commit on `main` gets no `push` run. What a repository does on a push to `main` — CI on `main`, an image build, a deploy from Actions — does not happen after an auto-merge; a deploy that watches the branch itself (Cloudflare Pages, Railway) still does.
+
+The layer sync is a whole workflow too, `.github/workflows/ds-sync.yml` of the repository — the schedule stays with the caller:
+
+```yaml
+name: DS sync
+on:
+  schedule:
+    - cron: '40 6 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+jobs:
+  sync:
+    uses: morgunovtech/ci/.github/workflows/ds-sync.yml@<commit> # vX.Y.Z
+    secrets:
+      DS_SYNC_TOKEN: ${{ secrets.DS_SYNC_TOKEN }}
+```
+
+The repository has `ds.json` and `scripts/ds-sync.mjs` (a copy of the layer's own tool), and a CI workflow with a `workflow_dispatch` trigger — `ci.yml`, or the one named in the `ci-workflow` input. The PR is opened either with the default token, which needs «Allow GitHub Actions to create and approve pull requests» (Settings → Actions → General), or with a fine-grained PAT in the repository's `DS_SYNC_TOKEN` secret (contents and pull requests: write); without both the run fails at the PR, with the branch already pushed. A human merges the PR: the page changes its look or its server code.
 
 ## Rules
 
