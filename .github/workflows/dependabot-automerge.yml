@@ -41,7 +41,16 @@ jobs:
       - uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
         with:
           github-token: ${{ github.token }}
-      - run: gh pr merge --auto --squash "$PR_URL"
+      # GitHub refuses `--auto` when there is nothing left to wait for: the
+      # required checks are green already and only a check that is not
+      # required — this job's own — still runs («Pull request is in unstable
+      # status»; a repository whose CI takes seconds). The PR is then merged
+      # at once, the head this run saw. Branch protection still refuses that
+      # merge while a required check is not green, and the job fails as before.
+      - run: |
+          gh pr merge --auto --squash "$PR_URL" ||
+            gh pr merge --squash --match-head-commit "$HEAD_SHA" "$PR_URL"
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           GH_TOKEN: ${{ github.token }}
