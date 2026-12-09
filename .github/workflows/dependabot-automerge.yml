@@ -1,11 +1,10 @@
-# Auto-merge of Dependabot PRs, the same in every morgunovtech repository: an
-# update Dependabot itself marks minor or patch is set to merge (squash) once
-# the required checks pass. Everything else stays for a human: a major, and an
-# update whose commit names no type at all (fetch-metadata then answers with an
-# empty `update-type`). Safe only where main is protected with the CI checks
-# required — without that rule `--auto` merges at once, before CI runs — and
-# where CI covers what a bump can break. The repository needs «Allow
-# auto-merge» and «Allow squash merging» (Settings → General).
+# Auto-merge of Dependabot PRs, the same in every morgunovtech repository: every
+# update Dependabot opens — patch, minor, major, or one whose commit names no
+# type — is set to merge (squash) once the required checks pass. The checks are
+# the only gate, so this is safe only where main is protected with the CI
+# checks required — without that rule `--auto` merges at once, before CI runs —
+# and where CI covers what a bump can break, a major included. The repository
+# needs «Allow auto-merge» and «Allow squash merging» (Settings → General).
 #
 # The merge is made with the workflow's own token, and GitHub starts no
 # workflow for what that token does: the squash commit on main gets no `push`
@@ -38,14 +37,11 @@ jobs:
     if: github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
-      - id: meta
-        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+      # Kept for that check alone: the size of the update is not asked.
+      - uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
         with:
           github-token: ${{ github.token }}
-      # A list of what merges, not of what does not: an empty or a new
-      # update-type waits for a human.
-      - if: contains(fromJSON('["version-update:semver-minor", "version-update:semver-patch"]'), steps.meta.outputs.update-type)
-        run: gh pr merge --auto --squash "$PR_URL"
+      - run: gh pr merge --auto --squash "$PR_URL"
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
           GH_TOKEN: ${{ github.token }}
