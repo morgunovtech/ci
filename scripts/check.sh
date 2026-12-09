@@ -5,14 +5,15 @@
 # A new action is a new directory with an action.yml: nothing here changes.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+shopt -s nullglob
 
-actions=(*/action.yml)
-ruby -ryaml -e 'ARGV.each { |f| YAML.load_file(f); puts "ok #{f}" }' \
-  .github/workflows/*.yml .github/dependabot.yml "${actions[@]}"
+# Both spellings of the extension: GitHub runs a .yaml workflow too.
+files=(.github/workflows/*.yml .github/workflows/*.yaml */action.yml */action.yaml)
+ruby -ryaml -e 'ARGV.each { |f| YAML.load_file(f); puts "ok #{f}" }' .github/dependabot.yml "${files[@]}"
 
 # The SHA is read from the value of `uses:` itself — one in a trailing comment
 # does not count.
-bad=$(grep -HnE '^[[:space:]]*-?[[:space:]]*uses:[[:space:]]' .github/workflows/*.yml "${actions[@]}" \
+bad=$(grep -HnE '^[[:space:]]*-?[[:space:]]*uses:[[:space:]]' "${files[@]}" \
   | grep -vE 'uses:[[:space:]]+\./' \
   | grep -vE 'uses:[[:space:]]+[^[:space:]@#]+@[0-9a-f]{40}([[:space:]]|$)' || true)
 if [ -n "$bad" ]; then
@@ -22,9 +23,15 @@ if [ -n "$bad" ]; then
 fi
 echo "ok every action is pinned to a commit"
 
-for action in "${actions[@]}"; do
-  dir="/${action%/action.yml}"
-  if ! grep -qE "^[[:space:]]*-[[:space:]]+${dir}[[:space:]]*\$" .github/dependabot.yml; then
+# The directories as YAML reads them, not as they are written: quotes and a
+# trailing comment change nothing.
+watched=$(ruby -ryaml -e '
+  puts YAML.load_file(ARGV[0])["updates"]
+    .select { |u| u["package-ecosystem"] == "github-actions" }
+    .flat_map { |u| Array(u["directories"]) + Array(u["directory"]) }' .github/dependabot.yml)
+for action in */action.yml */action.yaml; do
+  dir="/$(dirname "$action")"
+  if ! grep -qxF -- "$dir" <<<"$watched"; then
     echo "add ${dir} to directories in .github/dependabot.yml: Dependabot does not see ${action}"
     exit 1
   fi
