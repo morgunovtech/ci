@@ -64,6 +64,35 @@ jobs:
 
 The repository has `ds.json` and `scripts/ds-sync.mjs` (a copy of the layer's own tool), and a CI workflow with a `workflow_dispatch` trigger — `ci.yml`, or the one named in the `ci-workflow` input. The PR is opened either with the default token, which needs «Allow GitHub Actions to create and approve pull requests» (Settings → Actions → General), or with a fine-grained PAT in the repository's `DS_SYNC_TOKEN` secret (contents and pull requests: write); without both the run fails at the PR, with the branch already pushed. A human merges the PR: the page changes its look or its server code.
 
+The Claude fix is a whole workflow too, `.github/workflows/claude-fix.yml` of a site's repository. TofsDevOps starts it from its «🤖 Починить с Claude» button with five inputs — the address, the finding's code and headline, what its audit saw and the steps it would give a human — so the file name and the inputs are fixed:
+
+```yaml
+name: Claude fix
+on:
+  workflow_dispatch:
+    inputs:
+      url: { type: string, required: true }
+      code: { type: string, required: true }
+      title: { type: string, required: true }
+      found: { type: string, required: false }
+      steps: { type: string, required: false }
+permissions:
+  contents: write
+jobs:
+  fix:
+    uses: morgunovtech/ci/.github/workflows/claude-fix.yml@<commit> # vX.Y.Z
+    with:
+      url: ${{ inputs.url }}
+      code: ${{ inputs.code }}
+      title: ${{ inputs.title }}
+      found: ${{ inputs.found }}
+      steps: ${{ inputs.steps }}
+    secrets:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+```
+
+Claude Code (`anthropics/claude-code-action`, the model in the `model` input, Sonnet by default) reads the repository's `CLAUDE.md` and `AGENTS.md`, makes the change and runs the repository's checks, without push credentials and without the right to commit. The workflow then commits what changed to `claude-fix/<code>-<run id>` and pushes it; a change under `.github/` is refused. It opens no pull request: one opened with the workflow's own token would start no CI, so TofsDevOps opens it with its own token once the run is green. No branch means nothing to change in the repository, and the run's summary says why. A human merges the PR. The repository needs the secret `ANTHROPIC_API_KEY`; each run spends API tokens and Actions minutes.
+
 ## Rules
 
 - **Pinned by commit.** A consumer names a full commit SHA with the version in a comment, as it does for every other action; Dependabot's `github-actions` ecosystem moves the pin. Every `uses:` in this repository is pinned the same way (CI checks it).
