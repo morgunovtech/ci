@@ -137,6 +137,10 @@ jobs:
       # What changed since the checkout — committed or not — as one patch, and
       # Claude's report beside it. The report is a regular file or it is not
       # taken: a link would be read by the job that holds the write token.
+      # A change under .github/ stops here, before anything is uploaded: the
+      # artifact of a public repository is public, and `push` refusing the
+      # patch later would not take it back. `push` checks again — it is the
+      # one that must not trust this job.
       - name: Pack the change for the push job
         id: pack
         env:
@@ -154,6 +158,9 @@ jobs:
             printf 'Fix %s on %s\n' "$CODE" "$URL" > "$out/report.md"
           fi
           git add -A
+          if ! git diff --cached --quiet "$START" -- .github; then
+            echo "the change touches .github/ — refused" | tee -a "$GITHUB_STEP_SUMMARY"; exit 1
+          fi
           git diff --cached --binary --no-renames "$START" > "$out/change.patch"
           if [ -s "$out/change.patch" ]; then echo "changed=true"; else echo "changed=false"; fi >> "$GITHUB_OUTPUT"
 
@@ -162,7 +169,7 @@ jobs:
           name: claude-fix
           path: ${{ runner.temp }}/claude-fix/
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 1
 
   push:
     needs: fix
