@@ -9,9 +9,13 @@
 # its own token once the run is green. No branch means Claude found nothing to
 # change in the repository — the run's summary says why. Nothing is merged.
 #
-# Claude works without the push credentials (the checkout keeps none) and may
-# not commit or push; a change under .github/ is refused. The key is the
-# calling repository's secret ANTHROPIC_API_KEY.
+# Two jobs, so that Claude never holds a token that can write. `fix` runs
+# Claude Code with a read-only token (the action puts its token into the
+# environment and the git remote of everything Claude runs, so the token
+# itself must not be able to push) and hands over what changed as a patch.
+# `push` — no Claude in it — applies the patch to the same commit, refuses a
+# change under .github/, commits and pushes. The key is the calling
+# repository's secret ANTHROPIC_API_KEY.
 #
 # The caller, .github/workflows/claude-fix.yml of a repository (the bot names
 # the file and sends exactly these five inputs):
@@ -68,13 +72,18 @@ on:
       ANTHROPIC_API_KEY:
         required: true
 
-permissions:
-  contents: write
+# Each job names its own; the caller grants `contents: write` for `push`.
+permissions: {}
 
 jobs:
   fix:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    permissions:
+      contents: read
+    outputs:
+      sha: ${{ steps.start.outputs.sha }}
+      changed: ${{ steps.pack.outputs.changed }}
     steps:
       - name: Check the finding's code
         env:
@@ -125,30 +134,79 @@ jobs:
             --allowedTools "Read,Edit,Write,Glob,Grep,Bash(node:*),Bash(npm ci:*),Bash(npm run:*),Bash(npm test:*),Bash(npx:*),Bash(python3:*),Bash(python:*),Bash(pip install:*),Bash(pytest:*),Bash(ruff:*),Bash(git diff:*),Bash(git status:*),Bash(git log:*),Bash(git show:*),Bash(ls:*),Bash(cat:*),Bash(grep:*),Bash(wc:*),Bash(curl:*)"
             --disallowedTools "Bash(git commit:*),Bash(git push:*)"
 
-      - name: Commit to claude-fix/<code>-<run id> and push
+      # What changed since the checkout — committed or not — as one patch, and
+      # Claude's report beside it. The report is a regular file or it is not
+      # taken: a link would be read by the job that holds the write token.
+      - name: Pack the change for the push job
+        id: pack
         env:
           CODE: ${{ inputs.code }}
           URL: ${{ inputs.url }}
           START: ${{ steps.start.outputs.sha }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/claude-fix"
+          mkdir -p "$out"
+          if [ -f .claude-fix-report.md ] && [ ! -L .claude-fix-report.md ]; then
+            mv .claude-fix-report.md "$out/report.md"
+          else
+            rm -rf .claude-fix-report.md
+            printf 'Fix %s on %s\n' "$CODE" "$URL" > "$out/report.md"
+          fi
+          git add -A
+          git diff --cached --binary --no-renames "$START" > "$out/change.patch"
+          if [ -s "$out/change.patch" ]; then echo "changed=true"; else echo "changed=false"; fi >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: claude-fix
+          path: ${{ runner.temp }}/claude-fix/
+          if-no-files-found: error
+          retention-days: 7
+
+  push:
+    needs: fix
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.fix.outputs.sha }}
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: claude-fix
+          path: ${{ runner.temp }}/claude-fix
+
+      - name: Commit to claude-fix/<code>-<run id> and push
+        env:
+          CODE: ${{ inputs.code }}
+          URL: ${{ inputs.url }}
+          CHANGED: ${{ needs.fix.outputs.changed }}
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
         run: |
           set -euo pipefail
-          report="$RUNNER_TEMP/report.md"
-          if [ -f .claude-fix-report.md ]; then mv .claude-fix-report.md "$report"; else printf 'Fix %s on %s\n' "$CODE" "$URL" > "$report"; fi
+          report="$RUNNER_TEMP/claude-fix/report.md"
+          patch="$RUNNER_TEMP/claude-fix/change.patch"
           { echo "## Claude fix: \`$CODE\` on $URL"; echo; cat "$report"; } >> "$GITHUB_STEP_SUMMARY"
-          git add -A
-          if git diff --cached --quiet && [ "$(git rev-parse HEAD)" = "$START" ]; then
+          if [ "$CHANGED" != "true" ]; then
             printf '\nNothing to change in the repository: no branch pushed.\n' >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          if git diff --cached --name-only "$START" | grep -q '^\.github/'; then
+          git apply --index "$patch"
+          # By path, not by the names a diff prints: a file moved out of
+          # .github/ or one with a quoted name is a change there too.
+          if ! git diff --cached --quiet -- .github; then
             echo "the change touches .github/ — refused"; exit 1
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git diff --cached --quiet || git commit -q -F "$report"
+          git commit -q -F "$report"
           branch="claude-fix/${CODE}-${RUN_ID}"
           git push -q "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" "HEAD:refs/heads/${branch}"
           printf '\nPushed `%s`; TofsDevOps opens the pull request.\n' "$branch" >> "$GITHUB_STEP_SUMMARY"
