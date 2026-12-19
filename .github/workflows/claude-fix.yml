@@ -136,7 +136,9 @@ jobs:
 
       # What changed since the checkout — committed or not — as one patch, and
       # Claude's report beside it. The report is a regular file or it is not
-      # taken: a link would be read by the job that holds the write token.
+      # taken: a link would be read by the job that holds the write token. A
+      # report with no text is not taken either: it is the commit message, and
+      # git refuses an empty one, which would fail `push` after the work.
       # A change under .github/ stops here, before anything is uploaded: the
       # artifact of a public repository is public, and `push` refusing the
       # patch later would not take it back. `push` checks again — it is the
@@ -151,7 +153,8 @@ jobs:
           set -euo pipefail
           out="$RUNNER_TEMP/claude-fix"
           mkdir -p "$out"
-          if [ -f .claude-fix-report.md ] && [ ! -L .claude-fix-report.md ]; then
+          if [ -f .claude-fix-report.md ] && [ ! -L .claude-fix-report.md ] &&
+            grep -q '[^[:space:]]' .claude-fix-report.md; then
             mv .claude-fix-report.md "$out/report.md"
           else
             rm -rf .claude-fix-report.md

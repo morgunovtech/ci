@@ -9,4 +9,4 @@ General rules for every project (branches and PRs, worktrees, no twins, repos in
 - `secrets/` stays a composite action: the consumers' required check is named `secrets`, and a reusable workflow would rename it.
 - A change a consumer must react to (an input, a job name, a permission) is a major version; consumers pin by commit, so nothing reaches them before their own bump.
 - Public, MIT, in English; kept off the showcase like botkit — no row in `~/morgunovtech/projects.json`, no card on the site, no pin.
-- Nothing lives outside the repo: no deploy, no secrets.
+- Nothing lives outside the repo but the SonarQube Cloud project the README names: no deploy, no secrets.

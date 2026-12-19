@@ -7,6 +7,7 @@ The CI pieces every morgunovtech repository runs the same way, written once. A r
 | [`secrets/`](secrets/action.yml) | Checks out the repository with its history and runs [gitleaks](https://github.com/gitleaks/gitleaks-action) over the commits of the push or the pull request (the action's own range: first-parent, merges skipped); a token in one of them fails the check | a step of the repository's own `secrets` job |
 | [`dependabot-automerge.yml`](.github/workflows/dependabot-automerge.yml) | Sets every Dependabot PR — patch, minor or major — to squash-merge once the required checks pass; the checks are the only gate | a reusable workflow |
 | [`ds-sync.yml`](.github/workflows/ds-sync.yml) | For a service that keeps copies of the [morgunov.tech family layer](https://s.morgunov.tech/ds/v1/USAGE.md): runs the repository's `node scripts/ds-sync.mjs --write`, and when a copy or a `?v=` pin moved, pushes the branch `ds-sync`, opens one PR (the title cut to 200 characters) and starts the repository's CI on it | a reusable workflow |
+| [`claude-fix.yml`](.github/workflows/claude-fix.yml) | For a site that TofsDevOps watches: Claude Code fixes one finding of its audit with a read-only token, and a second job without Claude commits the change to `claude-fix/<code>-<run id>` and pushes it; no pull request, nothing under `.github/` | a reusable workflow |
 
 ## Use
 
@@ -110,7 +111,9 @@ What CI's `lint` job runs: the YAML parses, every action is pinned to a commit, 
 
 ## What it creates outside the repo
 
-Nothing: no deploy, no secret, no hosted project. To remove it, move the steps back into each consumer's workflows, then delete the repository on GitHub and its row in `~/PROJECTS.md`.
+- SonarQube Cloud: the project `morgunovtech_ci`. The service's GitHub App analyses every repository of the account by itself; there is no config and no token in the repo. Teardown: delete the project on sonarcloud.io.
+
+Nothing else: no deploy, no secret, no hosted project. To remove it, move the steps back into each consumer's workflows, then delete the repository on GitHub, its row in `~/PROJECTS.md` and the SonarQube Cloud project.
 
 ## License
 
