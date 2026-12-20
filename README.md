@@ -27,6 +27,8 @@ jobs:
       - uses: morgunovtech/ci/secrets@<commit> # vX.Y.Z
 ```
 
+The action has one input, `token` — the token gitleaks reads the pull request's commits with; the job's own `github.token` by default.
+
 The auto-merge is a whole workflow, `.github/workflows/dependabot-automerge.yml` of the repository:
 
 ```yaml
