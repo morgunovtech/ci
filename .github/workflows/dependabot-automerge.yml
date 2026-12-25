@@ -1,10 +1,16 @@
-# Auto-merge of Dependabot PRs, the same in every morgunovtech repository: every
-# update Dependabot opens — patch, minor, major, or one whose commit names no
-# type — is set to merge (squash) once the required checks pass. The checks are
-# the only gate, so this is safe only where main is protected with the CI
-# checks required — without that rule `--auto` merges at once, before CI runs —
-# and where CI covers what a bump can break, a major included. The repository
-# needs «Allow auto-merge» and «Allow squash merging» (Settings → General).
+# Auto-merge of Dependabot PRs, the same in every morgunovtech repository: a PR
+# whose every update is a patch or a minor is set to merge (squash) once the
+# required checks pass. A PR with a major in it, or with an update whose size
+# Dependabot does not name, stays open for a human — and loses the auto-merge
+# it already had, whoever set it. In a group one major holds the whole PR:
+# give the group `update-types: [minor, patch]` in dependabot.yml, and majors
+# come in PRs of their own.
+#
+# For the rest the checks are the only gate, so this is safe only where main is
+# protected with the CI checks required — without that rule `--auto` merges at
+# once, before CI runs — and where CI covers what a bump can break. The
+# repository needs «Allow auto-merge» and «Allow squash merging» (Settings →
+# General).
 #
 # The merge is made with the workflow's own token, and GitHub starts no
 # workflow for what that token does: the squash commit on main gets no `push`
@@ -37,17 +43,43 @@ jobs:
     if: github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
-      # Kept for that check alone: the size of the update is not asked.
-      - uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+      - id: meta
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
         with:
           github-token: ${{ github.token }}
+      # An allow-list over every update of the PR, not the action's own
+      # `update-type`: that one is the largest size it could tell, so a group
+      # of a minor and an update of no known size reads as a minor.
+      - id: size
+        name: Only patch and minor updates?
+        run: |
+          small=$(jq -r 'length > 0 and all(.[];
+            .updateType == "version-update:semver-patch" or
+            .updateType == "version-update:semver-minor")' <<<"$UPDATES")
+          jq -r '.[] | "\(.dependencyName): \(.updateType)"' <<<"$UPDATES"
+          echo "Only patch and minor updates: $small"
+          echo "small=$small" >> "$GITHUB_OUTPUT"
+        env:
+          UPDATES: ${{ steps.meta.outputs.updated-dependencies-json }}
+      - name: Leave it for a human
+        if: steps.size.outputs.small != 'true'
+        run: |
+          echo "::notice::A major update, or one of unknown size: not merged automatically"
+          if [ "$(gh pr view "$PR_URL" --json autoMergeRequest --jq '.autoMergeRequest != null')" = true ]; then
+            gh pr merge --disable-auto "$PR_URL"
+          fi
+        env:
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          GH_TOKEN: ${{ github.token }}
       # GitHub refuses `--auto` when there is nothing left to wait for: the
       # required checks are green already and only a check that is not
       # required — this job's own — still runs («Pull request is in unstable
       # status»; a repository whose CI takes seconds). The PR is then merged
       # at once, the head this run saw. Branch protection still refuses that
       # merge while a required check is not green, and the job fails as before.
-      - run: |
+      - name: Merge once the required checks pass
+        if: steps.size.outputs.small == 'true'
+        run: |
           gh pr merge --auto --squash "$PR_URL" ||
             gh pr merge --squash --match-head-commit "$HEAD_SHA" "$PR_URL"
         env:
