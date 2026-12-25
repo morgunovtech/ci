@@ -5,7 +5,7 @@ The CI pieces every morgunovtech repository runs the same way, written once. A r
 | Piece | What it does | How it is called |
 |---|---|---|
 | [`secrets/`](secrets/action.yml) | Checks out the repository with its history and runs [gitleaks](https://github.com/gitleaks/gitleaks-action) over the commits of the push or the pull request (the action's own range: first-parent, merges skipped); a token in one of them fails the check | a step of the repository's own `secrets` job |
-| [`dependabot-automerge.yml`](.github/workflows/dependabot-automerge.yml) | Sets every Dependabot PR — patch, minor or major — to squash-merge once the required checks pass; the checks are the only gate | a reusable workflow |
+| [`dependabot-automerge.yml`](.github/workflows/dependabot-automerge.yml) | Sets a Dependabot PR to squash-merge once the required checks pass, when every update in it is a patch or a minor; a major, or an update of unknown size, stays open for a human | a reusable workflow |
 | [`ds-sync.yml`](.github/workflows/ds-sync.yml) | For a service that keeps copies of the [morgunov.tech family layer](https://s.morgunov.tech/ds/v1/USAGE.md): runs the repository's `node scripts/ds-sync.mjs --write`, and when a copy or a `?v=` pin moved, pushes the branch `ds-sync`, opens one PR (the title cut to 200 characters) and starts the repository's CI on it | a reusable workflow |
 | [`claude-fix.yml`](.github/workflows/claude-fix.yml) | For a site that TofsDevOps watches: Claude Code fixes one finding of its audit with a read-only token, and a second job without Claude commits the change to `claude-fix/<code>-<run id>` and pushes it; no pull request, nothing under `.github/` | a reusable workflow |
 
@@ -42,7 +42,9 @@ jobs:
     uses: morgunovtech/ci/.github/workflows/dependabot-automerge.yml@<commit> # vX.Y.Z
 ```
 
-It is safe only where `main` is protected with the CI checks required (without that rule `--auto` merges at once, before CI runs), where CI covers what a bump can break — a major included, since nothing waits for a human — and with «Allow auto-merge» and «Allow squash merging» on in Settings → General.
+It is safe only where `main` is protected with the CI checks required (without that rule `--auto` merges at once, before CI runs), where CI covers what a bump can break, and with «Allow auto-merge» and «Allow squash merging» on in Settings → General.
+
+A major update, or one whose size Dependabot does not name, is never merged by this workflow, and an auto-merge already set on such a PR is switched off. In a group one major holds the whole PR: give the group `update-types: [minor, patch]` in `dependabot.yml`, so that majors come in PRs of their own.
 
 The merge is made with the workflow's own token, and GitHub starts no workflow for what that token does: the squash commit on `main` gets no `push` run. What a repository does on a push to `main` — CI on `main`, an image build, a deploy from Actions — does not happen after an auto-merge; a deploy that watches the branch itself (Cloudflare Pages, Railway) still does.
 
