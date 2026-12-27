@@ -1,0 +1,65 @@
+# How the pages of a morgunov.tech service look, the same in every service
+# that keeps a copy of the family kit's scripts/shots.mjs
+# (https://s.morgunov.tech/ds/v1/USAGE.md, «Family kit»). The script serves
+# the built folder with `wrangler pages dev` and takes a full-page screenshot
+# of every page the `shots` key of the repository's ds.json lists, in the
+# runner's Chrome. The pictures stay seven days as the run's artifact `shots`
+# (`gh run download`). Not a required check of any consumer: it never blocks a
+# merge or Dependabot's auto-merge.
+#
+# The comparison with main — Argos (argos-ci.com) shows on the pull request
+# what moved, as the commit status «argos» — runs only where the CALLING
+# repository has the Actions variable ARGOS_UPLOAD set to `true` (a reusable
+# workflow reads the caller's variables). Before that the owner creates the
+# Argos project, installs the Argos GitHub App on that repository and turns on
+# «Enable tokenless authentication». No secret: the upload is «tokenless» —
+# Argos looks up the workflow run in progress through its GitHub App, and that
+# run is the caller's, here as well. Do not grant `id-token: write`, here or in
+# the caller: the CLI would switch to OIDC, which such a project has off.
+#
+# The triggers and the concurrency stay with the caller,
+# .github/workflows/visual.yml of a repository:
+#
+#   name: Visual
+#   on:
+#     push:
+#       branches: [main]
+#     pull_request:
+#   permissions:
+#     contents: read
+#   concurrency:
+#     group: visual-${{ github.event.pull_request.number || github.sha }}
+#     cancel-in-progress: true
+#   jobs:
+#     shots:
+#       uses: morgunovtech/ci/.github/workflows/visual.yml@<commit> # vX.Y.Z
+name: Visual
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  shots:
+    name: shots
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: lts/*
+      - name: Screenshots (wrangler pages dev + the runner's Chrome)
+        run: node scripts/shots.mjs --out "$RUNNER_TEMP/shots"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: shots
+          path: ${{ runner.temp }}/shots
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Upload to Argos
+        if: vars.ARGOS_UPLOAD == 'true'
+        run: npx --yes @argos-ci/cli@7 upload "$RUNNER_TEMP/shots"

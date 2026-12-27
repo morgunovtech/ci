@@ -7,6 +7,7 @@ The CI pieces every morgunovtech repository runs the same way, written once. A r
 | [`secrets/`](secrets/action.yml) | Checks out the repository with its history and runs [gitleaks](https://github.com/gitleaks/gitleaks-action) over the commits of the push or the pull request (the action's own range: first-parent, merges skipped); a token in one of them fails the check | a step of the repository's own `secrets` job |
 | [`dependabot-automerge.yml`](.github/workflows/dependabot-automerge.yml) | Sets a Dependabot PR to squash-merge once the required checks pass, when every update in it is a patch or a minor; a major, or an update of unknown size, stays open for a human | a reusable workflow |
 | [`ds-sync.yml`](.github/workflows/ds-sync.yml) | For a service that keeps copies of the [morgunov.tech family layer](https://s.morgunov.tech/ds/v1/USAGE.md): runs the repository's `node scripts/ds-sync.mjs --write`, and when a copy or a `?v=` pin moved, pushes the branch `ds-sync`, opens one PR (the title cut to 200 characters) and starts the repository's CI on it | a reusable workflow |
+| [`visual.yml`](.github/workflows/visual.yml) | For a service that keeps a copy of the family kit's `scripts/shots.mjs`: takes a full-page picture of every page its `ds.json` lists and keeps them seven days as the run's artifact `shots`; where the repository's variable `ARGOS_UPLOAD` is `true`, uploads them to Argos, which compares them with `main` | a reusable workflow |
 | [`claude-fix.yml`](.github/workflows/claude-fix.yml) | For a site that TofsDevOps watches: Claude Code fixes one finding of its audit with a read-only token, and a second job without Claude commits the change to `claude-fix/<code>-<run id>` and pushes it; no pull request, nothing under `.github/` | a reusable workflow |
 
 ## Use
@@ -68,6 +69,30 @@ jobs:
 ```
 
 The repository has `ds.json` and `scripts/ds-sync.mjs` (a copy of the layer's own tool), and a CI workflow with a `workflow_dispatch` trigger — `ci.yml`, or the one named in the `ci-workflow` input. The PR is opened either with the default token, which needs «Allow GitHub Actions to create and approve pull requests» (Settings → Actions → General), or with a fine-grained PAT in the repository's `DS_SYNC_TOKEN` secret (contents and pull requests: write); without both the run fails at the PR, with the branch already pushed. A human merges the PR: the page changes its look or its server code.
+
+The pictures of the pages are a whole workflow too, `.github/workflows/visual.yml` of the repository — the triggers and the concurrency stay with the caller:
+
+```yaml
+name: Visual
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+# A new push to a PR makes the pictures of the previous one useless; on main
+# every commit keeps its own (the group is the commit).
+concurrency:
+  group: visual-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+jobs:
+  shots:
+    uses: morgunovtech/ci/.github/workflows/visual.yml@<commit> # vX.Y.Z
+```
+
+The repository has `ds.json` with a `shots` key and `scripts/shots.mjs` (a copy of the kit's own tool). The check is named `shots / shots`; it is not meant to be a required one. `gh run download <run id> -n shots` fetches the pictures.
+
+The comparison with `main` by [Argos](https://argos-ci.com) is off until the calling repository's Actions variable `ARGOS_UPLOAD` is `true`; it needs an Argos project linked to that repository, the Argos GitHub App installed on it and the project's setting «Enable tokenless authentication». There is no secret: Argos looks up the workflow run in progress, which is the caller's. Do not grant `id-token: write` in the caller — the Argos CLI would switch to OIDC, which such a project has off.
 
 The Claude fix is a whole workflow too, `.github/workflows/claude-fix.yml` of a site's repository. TofsDevOps starts it from its «🤖 Починить с Claude» button with five inputs — the address, the finding's code and headline, what its audit saw and the steps it would give a human — so the file name and the inputs are fixed:
 
