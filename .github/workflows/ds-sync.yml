@@ -4,9 +4,18 @@
 # ds.json lists and the `?v=` pins of its pages are fetched again from the
 # layer's origin (`node scripts/ds-sync.mjs --write`). When anything changed,
 # the run pushes the branch `ds-sync` (its own branch: a force-push replaces a
-# stale unmerged sync) and opens one PR. A human merges it: the page changes
-# its look or its server code. The repository's CI checks the copies on every
-# PR (`ds-sync.mjs --check`), so a hand edit of one fails the build.
+# stale unmerged sync) and opens one PR. The repository's CI checks the copies
+# on every PR (`ds-sync.mjs --check`), so a hand edit of one fails the build.
+#
+# Who merges it:
+#   - only the layer's guide moved (`ds/v1/USAGE.md` and its hash in ds.json: a
+#     text for whoever writes the pages, nothing a page loads or a server runs)
+#     and the default branch has required checks: the PR is set to merge
+#     (squash) once they pass. A guide the pages no longer follow fails
+#     `chrome-check` there, and the PR stays open. The repository needs «Allow
+#     auto-merge» and «Allow squash merging» (Settings → General);
+#   - anything else, a human: the page changes its look or its server code.
+# A merge made with the default token starts no `push` workflow on main.
 #
 # Prerequisites in the calling repository, either one:
 #   - the setting «Allow GitHub Actions to create and approve pull requests»
@@ -75,10 +84,45 @@ jobs:
           node scripts/ds-sync.mjs --write | tee "$RUNNER_TEMP/sync.log"
           echo "summary=$(tail -n 1 "$RUNNER_TEMP/sync.log" | sed 's/^summary: //')" >> "$GITHUB_OUTPUT"
 
-      - if: steps.sync.outputs.summary != 'no change'
+      # Read off the files, not off the summary: the guide's own copy and ds.json
+      # are all that changed, and in ds.json the guide's hash alone. The commit
+      # below is the whole PR, so this is the whole PR's answer. The branch
+      # must also have required checks: without them `--auto` merges at once.
+      - id: size
+        name: Only the guide?
+        if: steps.sync.outputs.summary != 'no change'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          guide=$(jq -r '.paths["ds/v1/USAGE.md"] // "\(.root)/ds/v1/USAGE.md"' ds.json)
+          git add -A
+          files=$(git diff --cached --name-only --no-renames | sort)
+          rest='del(.files["ds/v1/USAGE.md"])'
+          auto=false
+          if [ "$files" = "$(printf '%s\n' "$guide" ds.json | sort)" ] &&
+            [ "$(git show HEAD:ds.json | jq -S "$rest")" = "$(jq -S "$rest" ds.json)" ]; then
+            checks=$(gh api "repos/$GITHUB_REPOSITORY/branches/$DEFAULT_BRANCH" \
+              --jq '.protection.required_status_checks.contexts | length')
+            if [ "$checks" -gt 0 ]; then
+              auto=true
+            else
+              echo "::notice::Only the guide changed, but $DEFAULT_BRANCH has no required checks: a human merges it"
+            fi
+          fi
+          echo "Merges by itself: $auto"
+          echo "auto=$auto" >> "$GITHUB_OUTPUT"
+
+      # An open PR takes the new commit, so it also gets the new title and text,
+      # and first loses the auto-merge an earlier sync gave it: last week's was
+      # the guide alone, this one may not be.
+      - id: pr
+        if: steps.sync.outputs.summary != 'no change'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.DS_SYNC_TOKEN || github.token }}
+          AUTO: ${{ steps.size.outputs.auto }}
           SUMMARY: ${{ steps.sync.outputs.summary }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
@@ -87,14 +131,27 @@ jobs:
           git checkout -B ds-sync
           git add -A
           git commit -m "DS sync: $SUMMARY"
-          git push --force origin ds-sync
-          if [ -z "$(gh pr list --head ds-sync --state open --json number --jq '.[0].number')" ]; then
-            # GitHub refuses a title over 256 characters; the body has the whole summary.
-            TITLE="DS sync: $SUMMARY"
-            if [ "${#TITLE}" -gt 200 ]; then TITLE="${TITLE:0:199}…"; fi
-            gh pr create --base "$DEFAULT_BRANCH" --head ds-sync --title "$TITLE" \
-              --body "The morgunov.tech family layer, synced from its origin by .github/workflows/ds-sync.yml: $SUMMARY. A human merges it: the page changes its look or its server code."
+          # GitHub refuses a title over 256 characters; the body has the whole summary.
+          TITLE="DS sync: $SUMMARY"
+          if [ "${#TITLE}" -gt 200 ]; then TITLE="${TITLE:0:199}…"; fi
+          if [ "$AUTO" = true ]; then
+            WHO="Only the layer's guide changed, nothing a page loads or a server runs: it merges by itself once the required checks pass."
+          else
+            WHO="A human merges it: the page changes its look or its server code."
           fi
+          BODY="The morgunov.tech family layer, synced from its origin by .github/workflows/ds-sync.yml: $SUMMARY. $WHO"
+          PR=$(gh pr list --head ds-sync --state open --json number --jq '.[0].number // empty')
+          if [ -n "$PR" ] && [ "$(gh pr view "$PR" --json autoMergeRequest --jq '.autoMergeRequest != null')" = true ]; then
+            gh pr merge --disable-auto "$PR"
+          fi
+          git push --force origin ds-sync
+          if [ -z "$PR" ]; then
+            PR=$(gh pr create --base "$DEFAULT_BRANCH" --head ds-sync --title "$TITLE" --body "$BODY")
+          else
+            gh api --silent -X PATCH "repos/$GITHUB_REPOSITORY/pulls/$PR" -f title="$TITLE" -f body="$BODY"
+          fi
+          echo "pr=$PR" >> "$GITHUB_OUTPUT"
+          echo "head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       # A push made with the workflow's token starts no workflow: ask for the
       # run, with the workflow's own token (`actions: write` above;
@@ -104,3 +161,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CI_WORKFLOW: ${{ inputs.ci-workflow }}
         run: gh workflow run "$CI_WORKFLOW" --ref ds-sync
+
+      # After the dispatch, so that a refusal here leaves a PR with its checks
+      # running. Only the head this run pushed is merged. The second command is
+      # for checks that are green already: GitHub then refuses `--auto`
+      # (dependabot-automerge.yml has the whole story).
+      - name: Merge once the required checks pass
+        if: steps.size.outputs.auto == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.DS_SYNC_TOKEN || github.token }}
+          PR: ${{ steps.pr.outputs.pr }}
+          HEAD_SHA: ${{ steps.pr.outputs.head }}
+        run: |
+          gh pr merge --auto --squash --match-head-commit "$HEAD_SHA" "$PR" ||
+            gh pr merge --squash --match-head-commit "$HEAD_SHA" "$PR"
